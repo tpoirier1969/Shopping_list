@@ -3,8 +3,7 @@
   const SHARED_SCOPE_ID = 'tod-donna-shared';
   const SUPABASE_SCHEMA = 'tod_donna_shared_shopping';
   const CATEGORY_ORDER = [
-    'Fruit',
-    'Vegetables',
+    'Produce',
     'Frozen',
     'Condiments',
     'Gluten Free',
@@ -47,19 +46,19 @@
   const BUILTIN_STORES = [
     { store_key: 'shopping', store_label: 'Shopping', sort_order: 10, is_builtin: true, route_categories: [] },
     { store_key: 'walmart', store_label: 'Walmart', sort_order: 20, is_builtin: true, route_categories: [
-      'Fruit', 'Vegetables', 'Frozen', 'Condiments', 'Gluten Free', 'Canned', 'Ethnic', 'Dried', 'Baking supplies',
+      'Produce', 'Frozen', 'Condiments', 'Gluten Free', 'Canned', 'Ethnic', 'Dried', 'Baking supplies',
       'Snacks', 'Baked goods', 'Coffee/Tea', 'Juice/Pop', 'Dairy', 'Eggs', 'Cheese', 'Meat', 'Alcohol',
       'Paper Goods', 'Cleaning Supplies', 'Pet Supplies', 'Clothes', 'Sporting Goods', 'Auto', 'Gardening',
       'Household', 'Fasteners', 'Holiday', 'Health and Beauty', 'Candy'
     ] },
     { store_key: 'meiers', store_label: "Meier's", sort_order: 30, is_builtin: true, route_categories: [
-      'Fruit', 'Vegetables', 'Meat', 'Baked goods', 'Condiments', 'Canned', 'Dried', 'Ethnic', 'Spices',
+      'Produce', 'Meat', 'Baked goods', 'Condiments', 'Canned', 'Dried', 'Ethnic', 'Spices',
       'Baking supplies', 'Coffee/Tea', 'Cheese', 'Frozen', 'Dairy', 'Eggs', 'Cleaning Supplies',
       'Snacks', 'Paper Goods', 'Candy', 'Juice/Pop', 'Alcohol', 'Clothes', 'Health and Beauty',
       'Gardening', 'Pet Supplies'
     ] },
     { store_key: 'super-one-negaunee', store_label: 'Super One Negaunee', sort_order: 40, is_builtin: true, route_categories: [
-      'Fruit', 'Vegetables', 'Condiments', 'Meat', 'Canned', 'Gluten Free', 'Ethnic',
+      'Produce', 'Condiments', 'Meat', 'Canned', 'Gluten Free', 'Ethnic',
       'Baking supplies', 'Coffee/Tea', 'Paper Goods', 'Snacks', 'Dairy', 'Eggs', 'Frozen', 'Alcohol'
     ] },
     { store_key: 'menards', store_label: 'Menards', sort_order: 50, is_builtin: true, route_categories: [
@@ -106,8 +105,8 @@
   ];
 
   const BUILTIN_RULES = [
-    { category: 'Fruit', keywords: ['apple', 'apples', 'banana', 'bananas', 'orange', 'oranges', 'grape', 'grapes', 'berries', 'strawberry', 'strawberries', 'blueberry', 'blueberries', 'raspberry', 'raspberries', 'blackberry', 'blackberries', 'pear', 'pears', 'peach', 'peaches', 'plum', 'plums', 'lemon', 'lemons', 'lime', 'limes', 'avocado', 'avocados', 'pineapple', 'melon', 'watermelon', 'cantaloupe', 'mandarin'] },
-    { category: 'Vegetables', keywords: ['lettuce', 'romaine', 'spinach', 'celery', 'carrot', 'carrots', 'onion', 'onions', 'potato', 'potatoes', 'garlic', 'broccoli', 'cauliflower', 'pepper', 'peppers', 'tomato', 'tomatoes', 'cucumber', 'cucumbers', 'salad', 'mushroom', 'mushrooms', 'zucchini', 'squash', 'cabbage', 'green beans'] },
+    { category: 'Produce', keywords: ['apple', 'apples', 'banana', 'bananas', 'orange', 'oranges', 'grape', 'grapes', 'berries', 'strawberry', 'strawberries', 'blueberry', 'blueberries', 'raspberry', 'raspberries', 'blackberry', 'blackberries', 'pear', 'pears', 'peach', 'peaches', 'plum', 'plums', 'lemon', 'lemons', 'lime', 'limes', 'avocado', 'avocados', 'pineapple', 'melon', 'watermelon', 'cantaloupe', 'mandarin'] },
+    { category: 'Produce', keywords: ['lettuce', 'romaine', 'spinach', 'celery', 'carrot', 'carrots', 'onion', 'onions', 'potato', 'potatoes', 'garlic', 'broccoli', 'cauliflower', 'pepper', 'peppers', 'tomato', 'tomatoes', 'cucumber', 'cucumbers', 'salad', 'mushroom', 'mushrooms', 'zucchini', 'squash', 'cabbage', 'green beans'] },
     { category: 'Frozen', keywords: ['frozen', 'ice cream', 'pizza', 'french fries', 'hash browns', 'waffles', 'tv dinner', 'frozen vegetables', 'frozen fruit'] },
     { category: 'Condiments', keywords: ['ketchup', 'mustard', 'mayo', 'mayonnaise', 'relish', 'salsa', 'soy sauce', 'vinegar', 'olive oil', 'hot sauce', 'salad dressing', 'bbq sauce', 'jam', 'jelly', 'peanut butter', 'pickle', 'pickles'] },
     { category: 'Gluten Free', keywords: ['gluten free', 'gf bread', 'gf pasta', 'gf crackers', 'gf flour'] },
@@ -185,6 +184,8 @@
     itemModal: {
       suggestedCategory: 'Other',
       rememberChoice: true,
+      editId: null,
+      saving: false,
     },
     storeBuilder: {
       selectedStoreKey: 'walmart',
@@ -263,9 +264,11 @@
     const categories = getCategoryOrder();
     const snapshot = categories.join('||');
     if (!force && snapshot === state.categoryPickerSnapshot) return;
+    const previous = normalizeCategoryName(els.categoryPicker.value);
     els.categoryPicker.innerHTML = categories
       .map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`)
       .join('');
+    if (categories.includes(previous)) els.categoryPicker.value = previous;
     state.categoryPickerSnapshot = snapshot;
   }
 
@@ -314,6 +317,18 @@
       delete payload.created_at;
       const { data, error } = await this.table('items')
         .upsert(payload)
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+
+    async updateItemCategory(id, category) {
+      const { data, error } = await this.table('items')
+        .update({ category, updated_at: new Date().toISOString() })
+        .eq('household_id', this.householdId)
+        .eq('id', id)
+        .eq('removed', false)
         .select()
         .single();
       if (error) throw error;
@@ -526,7 +541,8 @@ stopRealtime() {
   }
 
   function normalizeCategoryName(value) {
-    return String(value || '').trim().replace(/\s+/g, ' ');
+    const category = String(value || '').trim().replace(/\s+/g, ' ');
+    return /^(fruit|vegetables|produce|fruit and vegetables)$/i.test(category) ? 'Produce' : category;
   }
 
   function titleCaseCategory(value) {
@@ -562,7 +578,7 @@ stopRealtime() {
       const existing = seen.get(key) || {};
       seen.set(key, {
         category_name: categoryName,
-        sort_order: Number.isFinite(Number(entry?.sort_order)) ? Number(entry.sort_order) : (existing.sort_order ?? (CATEGORY_ORDER.length + index + 1) * 10),
+        sort_order: categoryName === 'Produce' ? Math.min(existing.sort_order ?? 10, Number.isFinite(Number(entry?.sort_order)) ? Number(entry.sort_order) : 10) : (Number.isFinite(Number(entry?.sort_order)) ? Number(entry.sort_order) : (existing.sort_order ?? (CATEGORY_ORDER.length + index + 1) * 10)),
         is_builtin: Boolean(existing.is_builtin || entry?.is_builtin),
       });
     });
@@ -581,7 +597,7 @@ stopRealtime() {
     (remoteStores || []).forEach((storeDef) => {
       if (!storeDef?.store_key) return;
       const existing = byKey.get(storeDef.store_key) || {};
-      const routeCategories = Array.isArray(storeDef.route_categories) ? storeDef.route_categories.filter(Boolean) : (existing.route_categories || []);
+      const routeCategories = [...new Set((Array.isArray(storeDef.route_categories) ? storeDef.route_categories : (existing.route_categories || [])).map(normalizeCategoryName).filter(Boolean))];
       byKey.set(storeDef.store_key, {
         household_id: SHARED_SCOPE_ID,
         store_key: storeDef.store_key,
@@ -970,7 +986,6 @@ function bindConnectivityRefresh() {
     const raw = normalizeCategoryName(categoryName);
     if (getCategoryOrder().includes(raw)) return raw;
     switch (raw) {
-      case 'Produce': return 'Vegetables';
       case 'Deli': return 'Meat';
       case 'Vegan': return 'Gluten Free';
       case 'Dry Goods': return 'Dried';
@@ -1027,8 +1042,8 @@ function bindConnectivityRefresh() {
     const suggested = normalizeCategoryName(state.itemModal.suggestedCategory || 'Other') || 'Other';
     const hasName = Boolean(normalizeName(els.itemNameInput.value || ''));
     const isChanged = hasName && selected && selected !== suggested;
-    els.categoryRememberWrap.classList.toggle('hidden', !isChanged);
-    if (!isChanged) {
+    els.categoryRememberWrap.classList.toggle('hidden', !state.itemModal.editId && !isChanged);
+    if (!isChanged && !state.itemModal.editId) {
       els.categoryRememberCheckbox.checked = true;
       state.itemModal.rememberChoice = true;
     }
@@ -1072,7 +1087,10 @@ function bindConnectivityRefresh() {
     }
     refreshCategoryPickerOptions();
     state.modalStore = storeName;
+    state.itemModal.editId = null;
     els.itemForm.reset();
+    els.itemNameInput.readOnly = false;
+    els.itemForm.querySelector('[type="submit"]').textContent = 'Add';
     state.itemModal.suggestedCategory = 'Other';
     state.itemModal.rememberChoice = true;
     els.categoryPicker.value = 'Other';
@@ -1085,8 +1103,68 @@ function bindConnectivityRefresh() {
     window.setTimeout(() => els.itemNameInput.focus(), 40);
   }
 
+  function openEditCategory(id) {
+    if (!state.ready) {
+      setStatus('Still connecting to Supabase…');
+      return;
+    }
+    const item = state.items.find((entry) => entry.id === id && !entry.removed);
+    if (!item) return;
+    refreshCategoryPickerOptions();
+    els.itemForm.reset();
+    state.itemModal.editId = id;
+    state.modalStore = 'shopping';
+    state.itemModal.suggestedCategory = getEffectiveCategory(item);
+    state.itemModal.rememberChoice = true;
+    els.itemNameInput.value = item.item_name;
+    els.itemNameInput.readOnly = true;
+    els.parentSelector.classList.add('hidden');
+    els.categoryPicker.value = getCategoryOrder().includes(state.itemModal.suggestedCategory) ? state.itemModal.suggestedCategory : 'Other';
+    els.categoryRememberCheckbox.checked = true;
+    els.categoryRememberWrap.classList.remove('hidden');
+    els.modalTitle.textContent = 'Change category';
+    els.itemForm.querySelector('[type="submit"]').textContent = 'Save';
+    els.itemModal.showModal();
+    els.categoryPicker.focus();
+  }
+
   function closeModal() {
+    if (!state.itemModal.saving) els.itemModal.close();
+  }
+
+  async function saveEditedCategory() {
+    const item = state.items.find((entry) => entry.id === state.itemModal.editId && !entry.removed);
+    if (!item) throw new Error('This item is no longer on the list.');
+    const category = mapToKnownCategory(els.categoryPicker.value);
+    if (!getCategoryOrder().includes(category)) throw new Error('Choose a valid category.');
+    const remember = els.categoryRememberCheckbox.checked;
+    if (category === getEffectiveCategory(item)) {
+      els.itemModal.close();
+      return;
+    }
+    ensureStoreReady();
+    beginWrite();
+    try {
+      const saved = await store.updateItemCategory(item.id, category);
+      upsertStateItem(saved);
+      writeCachedSnapshot();
+      renderAll();
+      finishWrite(true);
+    } catch (error) {
+      finishWrite(false);
+      throw error;
+    }
     els.itemModal.close();
+    if (remember) {
+      try {
+        await saveCategoryMemory(normalizeName(item.item_name), category);
+      } catch (error) {
+        console.error(error);
+        setStatus('Item moved, but the category preference could not be saved.', true);
+        return;
+      }
+    }
+    setStatus('Moved ' + item.item_name + ' to ' + category + '.');
   }
 
   function openStoreModal() {
@@ -1236,7 +1314,7 @@ function bindConnectivityRefresh() {
       }
     }
 
-    closeModal();
+    els.itemModal.close();
     setStatus(`Added ${itemName}.`);
   }
 
@@ -1493,7 +1571,7 @@ function bindConnectivityRefresh() {
           <input type="checkbox" data-action="toggle-${checkboxMode}" data-id="${item.id}" ${checked ? 'checked' : ''} />
         </label>
         <div class="item-main">
-          <span class="item-name">${escapeHtml(item.item_name)}</span>
+          <button type="button" class="item-name item-category-edit" data-action="edit-category" data-id="${item.id}" aria-label="Change category for ${escapeHtml(item.item_name)}" title="Change category" style="border:0;background:none;color:inherit;padding:0;text-align:left;min-width:0;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px" ${state.ready ? '' : 'disabled'}>${escapeHtml(item.item_name)}</button>
           <div class="item-meta">
             <span class="category-chip">${escapeHtml(getEffectiveCategory(item))}</span>
             ${showParentBadge ? `<span class="parent-badge">${escapeHtml(PARENT_LABELS[parentKey] || 'S')}</span>` : ''}
@@ -1925,6 +2003,7 @@ function bindConnectivityRefresh() {
         const filterKey = event.currentTarget.dataset.filter;
         try {
           if (action === 'open-add') await openModal(storeName);
+          else if (action === 'edit-category') openEditCategory(id);
           else if (action === 'remove') await removeItem(id);
           else if (action === 'restore') await restoreItem(id);
           else if (action === 'done-store') await shoppedStore(storeName);
@@ -2167,7 +2246,7 @@ function bindConnectivityRefresh() {
     els.parentSchaffer.addEventListener('change', () => mutuallyExclusiveParentChecks('schaffer'));
 
     els.itemNameInput.addEventListener('input', () => {
-      syncSuggestedCategoryFromInput();
+      if (!state.itemModal.editId) syncSuggestedCategoryFromInput();
     });
 
     els.categoryPicker.addEventListener('change', () => {
@@ -2180,11 +2259,22 @@ function bindConnectivityRefresh() {
 
     els.itemForm.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (state.itemModal.saving) return;
+      state.itemModal.saving = true;
+      const submit = els.itemForm.querySelector('[type="submit"]');
+      submit.disabled = true;
       try {
-        await addItemFromModal();
+        if (state.itemModal.editId) await saveEditedCategory();
+        else await addItemFromModal();
       } catch (error) {
         handleError(error);
+      } finally {
+        state.itemModal.saving = false;
+        submit.disabled = false;
       }
+    });
+    els.itemModal.addEventListener('cancel', (event) => {
+      if (state.itemModal.saving) event.preventDefault();
     });
 
     els.storeForm.addEventListener('submit', async (event) => {
