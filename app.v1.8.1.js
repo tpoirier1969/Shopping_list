@@ -261,7 +261,7 @@
   rebuildStateCaches();
 
   function refreshCategoryPickerOptions(force = false) {
-    const categories = getCategoryOrder();
+    const categories = [...getCategoryOrder()].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
     const snapshot = categories.join('||');
     if (!force && snapshot === state.categoryPickerSnapshot) return;
     const previous = normalizeCategoryName(els.categoryPicker.value);
