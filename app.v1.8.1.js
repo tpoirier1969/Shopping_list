@@ -1032,6 +1032,56 @@ function bindConnectivityRefresh() {
       || null;
   }
 
+  function parentIdentity(value) {
+    return value === 'shafer' ? 'schaffer' : (value || '');
+  }
+
+  function newestFirst(a, b) {
+    return String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')) || String(a.id).localeCompare(String(b.id));
+  }
+
+  function matchingItems(items, name, parent) {
+    const key = normalizeName(name);
+    return items.filter(item => normalizeName(item.item_name) === key && parentIdentity(item.parent_target) === parentIdentity(parent)).sort(newestFirst);
+  }
+
+  function historySuggestions(items, query) {
+    const key = normalizeName(query);
+    if (!key) return [];
+    const unique = new Map();
+    for (const item of [...items].sort(newestFirst)) {
+      const name = normalizeName(item.item_name);
+      if (name.includes(key) && !unique.has(name)) unique.set(name, item);
+    }
+    return [...unique.values()].sort((a,b) => {
+      const an = normalizeName(a.item_name), bn = normalizeName(b.item_name);
+      return Number(bn === key) - Number(an === key) ||
+        Number(bn.startsWith(key)) - Number(an.startsWith(key)) ||
+        an.localeCompare(bn, 'en');
+    }).slice(0, 12);
+  }
+
+  function renderItemSuggestions() {
+    const panel = document.getElementById('itemHistorySuggestions');
+    if (!panel) return;
+    const items = state.itemModal.editId ? [] : historySuggestions(state.items, els.itemNameInput.value);
+    panel.replaceChildren();
+    panel.classList.toggle('hidden', !items.length);
+    for (const item of items) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = item.item_name;
+      button.style.cssText = 'display:block;width:100%;text-align:left;padding:9px 10px;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;font:inherit;';
+      button.addEventListener('click', () => {
+        els.itemNameInput.value = item.item_name;
+        syncSuggestedCategoryFromInput();
+        panel.classList.add('hidden');
+        els.categoryPicker.focus();
+      });
+      panel.append(button);
+    }
+  }
+
   function guessCategory(itemName, storeName = 'shopping') {
     const normalized = normalizeName(itemName);
     if (!normalized) return null;
@@ -1041,6 +1091,11 @@ function bindConnectivityRefresh() {
 
     const learned = getLearnedRule(normalized, storeName);
     if (learned?.category) return mapToKnownCategory(learned.category);
+    const previous = state.items.filter(item => normalizeName(item.item_name) === normalized).sort(newestFirst)[0];
+    if (previous?.category) {
+      const category = mapToKnownCategory(previous.category);
+      if (category !== 'Other' && getCategoryOrder().includes(category)) return category;
+    }
 
     let bestCategory = null;
     let bestScore = 0;
@@ -1110,6 +1165,7 @@ function bindConnectivityRefresh() {
     state.itemModal.editId = null;
     els.itemForm.reset();
     els.itemNameInput.readOnly = false;
+    renderItemSuggestions();
     els.itemForm.querySelector('[type="submit"]').textContent = 'Add';
     state.itemModal.suggestedCategory = 'Other';
     state.itemModal.rememberChoice = true;
@@ -1138,6 +1194,7 @@ function bindConnectivityRefresh() {
     state.itemModal.rememberChoice = true;
     els.itemNameInput.value = item.item_name;
     els.itemNameInput.readOnly = true;
+    renderItemSuggestions();
     els.parentSelector.classList.add('hidden');
     els.categoryPicker.value = getCategoryOrder().includes(state.itemModal.suggestedCategory) ? state.itemModal.suggestedCategory : 'Other';
     els.categoryRememberCheckbox.checked = true;
@@ -1324,18 +1381,37 @@ function bindConnectivityRefresh() {
 
     const normalized = normalizeName(itemName);
     const category = mapToKnownCategory(els.categoryPicker.value || state.itemModal.suggestedCategory || 'Other');
-    const item = baseItem(itemName, category, 'shopping', currentParentSelection());
-
+    const parent = currentParentSelection();
+    // Recheck shared data before adding; the other phone may have just added it.
+    state.items = await store.getItems();
+    const matches = matchingItems(state.items, itemName, parent);
+    const existing = matches.find(item => !item.removed && (item.on_shopping_list || (item.parent_target && !item.delivered)));
+    if (existing) {
+      writeCachedSnapshot();
+      renderAll();
+      els.itemModal.close();
+      setStatus(existing.on_shopping_list ? itemName + ' is already on the shopping list.' : itemName + ' is already awaiting delivery on the parent list.');
+      return;
+    }
+    const reusable = matches.find(item => item.removed || (!item.on_shopping_list && (!item.parent_target || item.delivered)));
+    const item = baseItem(itemName, category, 'shopping', parent);
+    if (reusable) item.id = reusable.id;
     await persistItem(item);
 
     if (!state.itemModal.suggestedCategory || category !== state.itemModal.suggestedCategory) {
       if (state.itemModal.rememberChoice) {
-        await saveCategoryMemory(normalized, category);
+        try { await saveCategoryMemory(normalized, category); }
+        catch (error) {
+          console.error(error);
+          els.itemModal.close();
+          setStatus('Item added, but the category preference could not be saved.', true);
+          return;
+        }
       }
     }
 
     els.itemModal.close();
-    setStatus(`Added ${itemName}.`);
+    setStatus((reusable ? 'Added again: ' : 'Added ') + itemName + '.');
   }
 
   function getItemsForTab(tabName) {
@@ -2245,6 +2321,12 @@ function bindConnectivityRefresh() {
   }
 
   function bindStaticEvents() {
+    const suggestions = document.createElement('div');
+    suggestions.id = 'itemHistorySuggestions';
+    suggestions.className = 'full-row hidden';
+    suggestions.style.cssText = 'max-height:180px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;';
+    suggestions.setAttribute('aria-label', 'Matching items from shopping history');
+    els.itemNameInput.closest('label').after(suggestions);
     els.tabBar.addEventListener('click', (event) => {
       const storeBtn = event.target.closest('[data-action="open-store-modal"]');
       if (storeBtn) {
@@ -2266,7 +2348,10 @@ function bindConnectivityRefresh() {
     els.parentSchaffer.addEventListener('change', () => mutuallyExclusiveParentChecks('schaffer'));
 
     els.itemNameInput.addEventListener('input', () => {
-      if (!state.itemModal.editId) syncSuggestedCategoryFromInput();
+      if (!state.itemModal.editId) {
+        syncSuggestedCategoryFromInput();
+        renderItemSuggestions();
+      }
     });
 
     els.categoryPicker.addEventListener('change', () => {
