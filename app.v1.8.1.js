@@ -304,12 +304,32 @@
     }
 
     async getItems() {
-      const { data, error } = await this.table('items')
-        .select('*')
-        .eq('household_id', this.householdId)
-        .order('created_at', { ascending: true });
-      if (error) throw error;
-      return data || [];
+      const pageSize = 1000;
+      const items = [];
+      const seen = new Set();
+      let offset = 0;
+      while (true) {
+        const { data, error } = await this.table('items')
+          .select('*')
+          .eq('household_id', this.householdId)
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        const page = data || [];
+        if (!page.length) break;
+        let added = 0;
+        for (const item of page) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          items.push(item);
+          added++;
+        }
+        if (!added) throw new Error('Shopping list pagination did not advance.');
+        // Advance by the actual response size in case the API has a smaller row cap.
+        offset += page.length;
+      }
+      return items;
     }
 
     async saveItem(item) {
