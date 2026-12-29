@@ -164,6 +164,7 @@
     syncLabel: 'Starting…',
     syncTone: 'starting',
     pendingWrites: 0,
+    syncRevision: 0,
     refreshTimers: {},
     refreshInFlight: {},
     syncResetTimer: null,
@@ -481,7 +482,7 @@
 
 startRealtime(onChange, onStatus) {
   const channel = this.client.channel(`shopping-live-${this.householdId}`);
-  ['items', 'rules', 'stores', 'categories', 'category_memory', 'note_items'].forEach((tableName) => {
+  ['items', 'rules', 'stores', 'categories', 'note_items'].forEach((tableName) => {
     channel.on('postgres_changes', { event: '*', schema: SUPABASE_SCHEMA, table: tableName }, (payload) => {
       try {
         onChange?.(tableName, payload);
@@ -722,6 +723,7 @@ function pulseSavedState() {
 }
 
 function beginWrite() {
+  state.syncRevision += 1;
   state.pendingWrites += 1;
   setSyncBadge('Saving…', 'busy');
 }
@@ -831,25 +833,41 @@ function clearRefreshTimer(key) {
 }
 
 async function refreshRemoteSegment(segment = 'all', options = {}) {
+  if (!state.ready || !navigator.onLine) return;
   ensureStoreReady();
-  if (state.refreshInFlight[segment]) return;
+  if (state.pendingWrites > 0 || Object.values(state.refreshInFlight).some(Boolean)) {
+    scheduleRefresh(segment, 500, options);
+    return;
+  }
   state.refreshInFlight[segment] = true;
-  const silent = Boolean(options.silent);
-  if (!silent && state.pendingWrites === 0) setSyncBadge('Syncing…', 'busy');
+  const revision = state.syncRevision;
+  if (!options.silent) setSyncBadge('Syncing…', 'busy');
   try {
-    if (segment === 'items' || segment === 'all') {
-      state.items = await store.getItems();
+    const next = {};
+    const jobs = [];
+    const fetchSegment = (key, prop, getter) => {
+      if (segment === key || segment === 'all') jobs.push(getter().then(value => { next[prop] = value; }));
+    };
+    fetchSegment('items', 'items', () => store.getItems());
+    fetchSegment('rules', 'rules', () => store.getRules());
+    fetchSegment('stores', 'stores', () => store.getStores());
+    fetchSegment('categories', 'categories', async () => mergeCategories(await store.getCategories()));
+    fetchSegment('category_memory', 'categoryMemory', () => store.getCategoryMemory());
+    fetchSegment('notes', 'noteItems', () => store.getNoteItems());
+    await Promise.all(jobs);
+    if (state.pendingWrites > 0 || revision !== state.syncRevision) {
+      scheduleRefresh(segment, 350, options);
+      return;
     }
-    if (segment === 'rules' || segment === 'all') { state.rules = await store.getRules(); }
-    if (segment === 'stores' || segment === 'all') { state.stores = await store.getStores(); }
-    if (segment === 'categories' || segment === 'all') { state.categories = mergeCategories(await store.getCategories()); }
-    if (segment === 'category_memory' || segment === 'all') { state.categoryMemory = await store.getCategoryMemory(); }
-    if (segment === 'notes' || segment === 'all') { state.noteItems = await store.getNoteItems(); }
-    rebuildStateCaches();
-    writeCachedSnapshot();
-    renderAll(segment === 'stores' || segment === 'categories' || segment === 'all');
+    const changed = Object.keys(next).filter(key => JSON.stringify(state[key]) !== JSON.stringify(next[key]));
+    if (changed.length) {
+      Object.assign(state, next);
+      rebuildStateCaches();
+      writeCachedSnapshot();
+      renderAll(changed.includes('stores') || changed.includes('categories'));
+    }
     if (state.pendingWrites === 0) {
-      setSyncBadge(state.liveChannelReady ? 'Live' : 'Saved', state.liveChannelReady ? 'live' : 'saved');
+      setSyncBadge(state.liveChannelReady ? 'Live' : 'Synced', state.liveChannelReady ? 'live' : 'saved');
     }
   } catch (error) {
     handleError(error);
@@ -868,6 +886,7 @@ function scheduleRefresh(segment = 'all', delay = 180, options = {}) {
 function handleRealtimeChange(tableName, payload) {
   const applied = applyRealtimeRow(tableName, payload);
   if (!applied) return;
+  state.syncRevision += 1;
   writeCachedSnapshot();
   renderAll(tableName === 'stores' || tableName === 'categories');
   if (state.pendingWrites === 0) setSyncBadge(state.liveChannelReady ? 'Live' : 'Saved', state.liveChannelReady ? 'live' : 'saved');
@@ -878,6 +897,7 @@ function handleRealtimeStatus(status) {
     state.liveChannelReady = true;
     if (state.pendingWrites > 0) setSyncBadge('Saving…', 'busy');
     else setSyncBadge('Live', 'live');
+    scheduleRefresh('all', 150, { silent: true });
     return;
   }
   if (status === 'TIMED_OUT') {
@@ -889,11 +909,13 @@ function handleRealtimeStatus(status) {
   if (status === 'CHANNEL_ERROR') {
     state.liveChannelReady = false;
     setSyncBadge('Live sync issue', 'error');
+    scheduleRefresh('all', 300, { silent: true });
     return;
   }
   if (status === 'CLOSED') {
     state.liveChannelReady = false;
     setSyncBadge('Reconnecting…', 'reconnecting');
+    scheduleRefresh('all', 300, { silent: true });
   }
 }
 
@@ -916,11 +938,15 @@ function bindConnectivityRefresh() {
       scheduleRefresh('all', 100, { silent: true });
     }
   });
-  window.setInterval(() => {
-    if (state.ready && document.visibilityState === 'visible') {
-      scheduleRefresh('all', 120, { silent: true });
+  const refreshVisible = (segment) => {
+    if (state.ready && navigator.onLine && document.visibilityState === 'visible') {
+      scheduleRefresh(segment, 120, { silent: true });
     }
-  }, 45000);
+  };
+  window.addEventListener('pageshow', () => refreshVisible('all'));
+  window.addEventListener('focus', () => refreshVisible('all'));
+  window.setInterval(() => refreshVisible('items'), 15000);
+  window.setInterval(() => refreshVisible('all'), 45000);
 }
 
   function renderStartupLoading(message, detail = '') {
@@ -1669,7 +1695,6 @@ function bindConnectivityRefresh() {
         <div class="item-main">
           <button type="button" class="item-name item-category-edit" data-action="edit-category" data-id="${item.id}" aria-label="Change category for ${escapeHtml(item.item_name)}" title="Change category" style="border:0;background:none;color:inherit;padding:0;text-align:left;min-width:0;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px" ${state.ready ? '' : 'disabled'}>${escapeHtml(item.item_name)}</button>
           <div class="item-meta">
-            <span class="category-chip">${escapeHtml(getEffectiveCategory(item))}</span>
             ${showParentBadge ? `<span class="parent-badge">${escapeHtml(PARENT_LABELS[parentKey] || 'S')}</span>` : ''}
             ${options.showStore ? `<span class="badge">${escapeHtml(getStoreLabel(item.store))}</span>` : ''}
           </div>
@@ -2264,7 +2289,7 @@ function bindConnectivityRefresh() {
     renderAll(true);
     startLiveSync();
     setStatus('Ready.');
-    setSyncBadge('Live', 'live');
+    if (!state.liveChannelReady) setSyncBadge('Connecting live…', 'reconnecting');
   }
 
   async function initStore() {
@@ -2393,6 +2418,7 @@ function bindConnectivityRefresh() {
   }
 
   bindStaticEvents();
+  bindConnectivityRefresh();
   els.floatingAddBtn.classList.add('hidden');
   renderStartupLoading('Connecting to Supabase…');
   initStore().catch(() => {});
